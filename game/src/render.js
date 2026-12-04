@@ -180,7 +180,7 @@ export function createRenderer(canvas) {
     ctx.fillRect(-planet.radius, -planet.radius, planet.radius * 2, planet.radius * 2);
     ctx.restore();
 
-    // Scan ring while the dish sweeps.
+    // Scan ring while the dish sweeps, with a live progress readout.
     if (state.scanning && state.scanning.planet === planet) {
       const p = state.scanning.progress;
       ctx.strokeStyle = PALETTE.data;
@@ -191,6 +191,7 @@ export function createRenderer(canvas) {
       ctx.beginPath();
       ctx.arc(0, 0, planet.radius + 16, -Math.PI / 2, -Math.PI / 2 + TAU * p);
       ctx.stroke();
+      text(`扫描中 ${Math.round(p * 100)}%`, 0, planet.radius + 30, 14, PALETTE.data, 'center', '700');
     }
 
     // Name and state, always legible against the dark.
@@ -442,8 +443,9 @@ export function createRenderer(canvas) {
   }
 
   function draw(state, screen, best) {
+    // On the title screen the world sits lower, clear of the title text.
     const camX = state.ship.x;
-    const camY = state.ship.y;
+    const camY = state.ship.y - (screen === SCREEN_TITLE ? 170 : 0);
     drawBackground(state, camX, camY);
     ctx.save();
     ctx.translate(FIELD.width / 2 - camX, FIELD.height / 2 - camY);

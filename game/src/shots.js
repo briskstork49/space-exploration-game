@@ -20,47 +20,60 @@ function planetAt(planet) {
 }
 
 /**
- * Pick the next world worth visiting: a refuel world when the tank is low, else the
- * nearest unscanned world, else the nearest scanned world still holding yield.
+ * Pick the next world worth visiting: a refuel world when the tank is low, a
+ * scanned world worth landing on when one is nearby, else the nearest unscanned
+ * world, else the nearest world still holding yield.
  */
 function pickTarget(state) {
   const ship = state.ship;
   const lowFuel = ship.fuel < 32;
-  let best = null;
-  let bestScore = Infinity;
+  let scan = null;
+  let scanD = Infinity;
+  let harvest = null;
+  let harvestD = Infinity;
   for (const planet of state.planets) {
     if (planet.locked) continue;
     const p = planetAt(planet);
     const d = distanceTo(ship, p.x, p.y);
-    if (lowFuel) {
-      if (planet.fuel <= 0) continue;
-      if (!planet.scanned) {
-        const score = d + 400;
-        if (score < bestScore) {
-          bestScore = score;
-          best = planet;
-        }
-        continue;
-      }
-    }
     if (!planet.scanned) {
-      const score = d;
-      if (score < bestScore) {
-        bestScore = score;
-        best = planet;
+      if (d < scanD) {
+        scanD = d;
+        scan = planet;
       }
     } else if (!planet.harvested && (planet.ore > 0 || planet.data > 0 || planet.fuel > 0)) {
-      const score = d + 500;
-      if (score < bestScore) {
-        bestScore = score;
-        best = planet;
+      if (d < harvestD) {
+        harvestD = d;
+        harvest = planet;
       }
     }
   }
-  return best;
+  if (lowFuel) {
+    // A refuel world comes first, scanned or not: scan it on arrival, then land.
+    let refuel = null;
+    let refuelD = Infinity;
+    for (const planet of state.planets) {
+      if (planet.locked || planet.fuel <= 0) continue;
+      const p = planetAt(planet);
+      const d = distanceTo(ship, p.x, p.y);
+      if (d < refuelD) {
+        refuelD = d;
+        refuel = planet;
+      }
+    }
+    if (refuel) return refuel;
+  }
+  // Land on a nearby scanned world before chasing the next scan: harvesting is
+  // what pays for the upgrades, and a world left behind is a wasted trip.
+  if (harvest && harvestD < 800) return harvest;
+  if (scan) return scan;
+  return harvest;
 }
 
-/** Steer toward `target` like a careful pilot: line up, burn, brake, then dock. */
+/**
+ * Steer toward `target` with a velocity controller: aim for a speed that shrinks
+ * with distance, point the nose along the velocity error and burn while it is
+ * large. The ship arrives slow enough to land instead of overshooting the world.
+ */
 function autopilot(state) {
   const ship = state.ship;
   const ctrl = { thrust: false, turn: 0, scan: false, land: false, upgrade: null };
@@ -75,7 +88,10 @@ function autopilot(state) {
   const target = pickTarget(state);
   if (!target) return ctrl;
   const p = planetAt(target);
-  const dist = distanceTo(ship, p.x, p.y) - target.radius;
+  const dx = p.x - ship.x;
+  const dy = p.y - ship.y;
+  const centreDist = Math.max(1, Math.hypot(dx, dy));
+  const dist = centreDist - target.radius;
   const speed = shipSpeed(ship);
 
   // Scan as soon as the dish can reach an unscanned world.
@@ -89,18 +105,13 @@ function autopilot(state) {
     return ctrl;
   }
 
-  // Brake when closing fast on a nearby world, or the approach overshoots.
-  const closing = dist < 280 && speed > 70;
-  let wantAngle;
-  if (closing) {
-    wantAngle = Math.atan2(-ship.vy, -ship.vx);
-  } else {
-    wantAngle = Math.atan2(p.y - ship.y, p.x - ship.x);
-  }
+  const wantSpeed = Math.min(160, Math.max(22, dist * 0.55));
+  const dvx = (dx / centreDist) * wantSpeed - ship.vx;
+  const dvy = (dy / centreDist) * wantSpeed - ship.vy;
+  const wantAngle = Math.atan2(dvy, dvx);
   const diff = wrapAngle(wantAngle - ship.angle);
-  ctrl.turn = diff > 0.18 ? 1 : diff < -0.18 ? -1 : 0;
-  // Burn only when roughly lined up, and not when already barrelling in.
-  ctrl.thrust = Math.abs(diff) < 0.55 && !(dist < 200 && speed > 130);
+  ctrl.turn = diff > 0.2 ? 1 : diff < -0.2 ? -1 : 0;
+  ctrl.thrust = Math.abs(diff) < 0.6 && Math.hypot(dvx, dvy) > 14;
   return ctrl;
 }
 

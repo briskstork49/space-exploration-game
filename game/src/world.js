@@ -500,6 +500,7 @@ export function stepWorld(world, dt, ctrl, ambient) {
           progress: 0,
           surfaceAngle: Math.atan2(ship.y - planetPosition(best).y, ship.x - planetPosition(best).x),
         };
+        spawnSparkles(state, ship.x, ship.y, '#cbb98a', 12);
         addLog(state, `着陆 ${best.name}，开始采集……`);
       } else if (best) {
         state.message = '速度太快，无法着陆——先减速';
